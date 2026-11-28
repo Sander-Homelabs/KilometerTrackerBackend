@@ -1,10 +1,9 @@
 import app.knock.api.client.okhttp.KnockOkHttpClient
 import app.knock.api.core.JsonValue
 import app.knock.api.models.workflows.WorkflowTriggerParams
-import io.github.cdimascio.dotenv.Dotenv
 
 class EmailService {
-    private val client = KnockOkHttpClient.builder().apiKey(Dotenv.load()["KNOCK_API_KEY"]).build()
+    private val client = KnockOkHttpClient.builder().apiKey(System.getenv("KNOCK_API_KEY")).build()
 
     fun sendEmail(request: EmailRequest) {
         val data: Map<String, Any?> = when (request) {
