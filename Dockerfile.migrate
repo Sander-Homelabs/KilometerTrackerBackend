@@ -5,15 +5,14 @@ COPY . .
 RUN chmod +x gradlew
 
 RUN --mount=type=cache,target=/root/.gradle \
-    ./gradlew :app:buildFatJar --no-daemon -x test
+    ./gradlew :migrate:installDist --no-daemon -x test
 
 FROM eclipse-temurin:21-jre-alpine
 RUN addgroup -S app && adduser -S app -G app
 WORKDIR /app
 
-COPY --from=build /src/app/build/libs/app-all.jar /app/app.jar
+COPY --from=build /src/migrate/build/install/migrate/lib/ /app/lib/
 
 USER app
-EXPOSE 8080
 
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-XX:+ExitOnOutOfMemoryError", "-jar", "/app/app.jar"]
+ENTRYPOINT ["java", "-cp", "/app/lib/*", "MigrateKt"]
