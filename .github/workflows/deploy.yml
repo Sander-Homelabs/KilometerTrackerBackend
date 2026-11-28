@@ -1,0 +1,91 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: [self-hosted, homelab]
+    env:
+      INFRA: /opt/infra
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remember running version
+        run: |
+          PREV=$(docker inspect --format '{{.Image}}' kmtracker-api 2>/dev/null || true)
+          if [ -n "$PREV" ]; then
+            docker tag "$PREV" kmtracker-api:previous
+            echo "Saved running image as kmtracker-api:previous"
+          else
+            echo "No running container, nothing to roll back to"
+          fi
+
+      - name: Build images
+        run: |
+          docker build -f Dockerfile -t kmtracker-api:latest .
+          docker build -f Dockerfile.migrate -t kmtracker-migrate:${{ github.sha }} .
+
+      - name: Run migrations
+        env:
+          DATABASE_URL_ADMIN: ${{ secrets.DATABASE_URL_ADMIN }}
+        run: |
+          docker run --rm --network db \
+            -e DATABASE_URL_ADMIN \
+            kmtracker-migrate:${{ github.sha }}
+
+      - name: Start new version
+        id: start
+        run: |
+          docker compose --project-directory $INFRA -f $INFRA/compose.yaml \
+            up -d --no-deps kmtracker-api
+
+      - name: Health check
+        id: health
+        run: |
+          for i in $(seq 1 30); do
+            if docker run --rm --network proxy curlimages/curl:latest \
+                 -fsS http://kmtracker-api:8080/health; then
+              echo "healthy"; exit 0
+            fi
+            sleep 2
+          done
+          echo "health check failed"
+          docker logs --tail 50 kmtracker-api
+          exit 1
+
+      - name: Roll back
+        if: always() && (steps.start.outcome == 'failure' || steps.health.outcome == 'failure')
+        run: |
+          if ! docker image inspect kmtracker-api:previous >/dev/null 2>&1; then
+            echo "No previous image available, cannot roll back"
+            exit 1
+          fi
+
+          docker tag kmtracker-api:previous kmtracker-api:latest
+          docker compose --project-directory $INFRA -f $INFRA/compose.yaml \
+            up -d --no-deps --force-recreate kmtracker-api
+
+          for i in $(seq 1 30); do
+            if docker run --rm --network proxy curlimages/curl:latest \
+                 -fsS http://kmtracker-api:8080/health; then
+              echo "Rolled back, previous version is serving again"
+              exit 1
+            fi
+            sleep 2
+          done
+
+          echo "Rollback health check failed too"
+          docker logs --tail 50 kmtracker-api
+          exit 1
+
+      - name: Clean up
+        if: always()
+        run: |
+          docker rmi kmtracker-migrate:${{ github.sha }} || true
+          docker image prune -f
