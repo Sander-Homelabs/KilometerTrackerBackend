@@ -22,11 +22,3 @@ dependencies {
 tasks.named<JavaExec>("run") {
     loadEnvFile(project)
 }
-
-tasks.named<Jar>("jar") {
-    manifest {
-        attributes["Main-Class"] = "MigrateKt"
-    }
-    from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
-}
