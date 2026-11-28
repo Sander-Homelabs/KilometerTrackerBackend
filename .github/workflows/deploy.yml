@@ -10,7 +10,7 @@ concurrency:
 
 jobs:
   deploy:
-    runs-on: [self-hosted, homelab]
+    runs-on: [self-hosted]
     env:
       INFRA: /opt/infra
     steps:
